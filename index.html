@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Operations Cockpit — real-time workflow supervision and intervention console for automated pipeline management." />
+  <title>OpsFlow — Operations Cockpit</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/main.css" />
+</head>
+<body>
+
+<!-- ═══════════════════════════════════════════════════════════
+     TOAST / NOTIFICATION LAYER
+════════════════════════════════════════════════════════════════ -->
+<div id="toast-container" role="status" aria-live="polite"></div>
+
+<!-- ═══════════════════════════════════════════════════════════
+     CONNECTION BANNER
+════════════════════════════════════════════════════════════════ -->
+<div id="connection-banner" class="connection-banner hidden"></div>
+
+<!-- ═══════════════════════════════════════════════════════════
+     CONFIRMATION MODAL
+════════════════════════════════════════════════════════════════ -->
+<div id="modal-overlay" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+  <div class="modal">
+    <div class="modal-header">
+      <span class="modal-icon" id="modal-icon"></span>
+      <h2 class="modal-title" id="modal-title"></h2>
+    </div>
+    <p class="modal-body" id="modal-body"></p>
+    <div class="modal-fields" id="modal-fields"></div>
+    <div class="modal-actions">
+      <button id="modal-cancel-btn" class="btn btn-ghost">Cancel</button>
+      <button id="modal-confirm-btn" class="btn btn-danger">Confirm</button>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════════
+     MAIN APP SHELL
+════════════════════════════════════════════════════════════════ -->
+<div id="app">
+
+  <!-- TOPBAR -->
+  <header class="topbar" role="banner">
+    <div class="topbar-brand">
+      <span class="brand-icon">⬡</span>
+      <span class="brand-name">OpsFlow</span>
+      <span class="brand-env">PROD</span>
+    </div>
+
+    <div class="topbar-stats" id="topbar-stats">
+      <div class="stat-pill stat-running" id="stat-running">
+        <span class="stat-dot"></span><span class="stat-label">Running</span><span class="stat-value" id="sv-running">0</span>
+      </div>
+      <div class="stat-pill stat-pending" id="stat-pending">
+        <span class="stat-dot"></span><span class="stat-label">Pending</span><span class="stat-value" id="sv-pending">0</span>
+      </div>
+      <div class="stat-pill stat-failed" id="stat-failed">
+        <span class="stat-dot pulse-red"></span><span class="stat-label">Failed</span><span class="stat-value" id="sv-failed">0</span>
+      </div>
+      <div class="stat-pill stat-paused" id="stat-paused">
+        <span class="stat-dot"></span><span class="stat-label">Paused</span><span class="stat-value" id="sv-paused">0</span>
+      </div>
+    </div>
+
+    <div class="topbar-right">
+      <div class="search-wrap">
+        <span class="search-icon">⌕</span>
+        <input id="search-input" type="search" class="search-input" placeholder="Search jobs… (Ctrl+K)" aria-label="Search jobs" autocomplete="off" />
+        <kbd class="search-kbd">Ctrl+K</kbd>
+      </div>
+      <div class="connection-indicator" id="connection-indicator" title="Connection status">
+        <span class="conn-dot" id="conn-dot"></span>
+        <span class="conn-text" id="conn-text">Live</span>
+      </div>
+      <button class="btn btn-icon" id="settings-btn" title="Settings" aria-label="Settings">⚙</button>
+    </div>
+  </header>
+
+  <!-- PRESETS BAR -->
+  <nav class="presets-bar" aria-label="Saved views">
+    <span class="presets-label">Views:</span>
+    <div class="presets-list" id="presets-list"></div>
+    <button class="btn btn-ghost btn-sm" id="save-view-btn" title="Save current view as preset">+ Save View</button>
+    <div class="presets-sep"></div>
+    <!-- Quick Filters -->
+    <span class="presets-label">Filter:</span>
+    <div class="quick-filters" id="quick-filters">
+      <button class="qf-btn active" data-filter="all" id="qf-all">All</button>
+      <button class="qf-btn" data-filter="running" id="qf-running">● Running</button>
+      <button class="qf-btn" data-filter="failed" id="qf-failed">✕ Failed</button>
+      <button class="qf-btn" data-filter="paused" id="qf-paused">⏸ Paused</button>
+      <button class="qf-btn" data-filter="pending" id="qf-pending">◌ Pending</button>
+    </div>
+    <div class="presets-sep"></div>
+    <!-- Sort -->
+    <label class="presets-label" for="sort-select">Sort:</label>
+    <select id="sort-select" class="sort-select" aria-label="Sort jobs by">
+      <option value="priority-desc">Priority ↑</option>
+      <option value="created-desc">Newest</option>
+      <option value="created-asc">Oldest</option>
+      <option value="name-asc">Name A–Z</option>
+      <option value="duration-desc">Longest</option>
+    </select>
+  </nav>
+
+  <!-- MAIN 3-PANEL LAYOUT -->
+  <main class="cockpit-layout" id="cockpit-layout">
+
+    <!-- ─────────────────────────────────────────
+         SURFACE 1: QUEUE LIST
+    ──────────────────────────────────────────── -->
+    <section class="panel panel-queue" aria-label="Job queue">
+      <div class="panel-header">
+        <h1 class="panel-title">Job Queue</h1>
+        <span class="panel-count" id="queue-count">0 jobs</span>
+        <button class="btn btn-icon btn-sm" id="refresh-btn" title="Force refresh" aria-label="Refresh">↻</button>
+      </div>
+
+      <!-- Bulk action bar (shows when items selected) -->
+      <div class="bulk-bar hidden" id="bulk-bar">
+        <span class="bulk-count" id="bulk-count">0 selected</span>
+        <button class="btn btn-sm btn-warning" id="bulk-pause-btn">⏸ Pause All</button>
+        <button class="btn btn-sm btn-primary" id="bulk-retry-btn">↺ Retry All</button>
+        <button class="btn btn-sm btn-danger" id="bulk-cancel-btn">✕ Cancel All</button>
+        <button class="btn btn-sm btn-ghost" id="bulk-clear-btn">Clear</button>
+      </div>
+
+      <!-- Virtual scrolling container -->
+      <div class="queue-scroll-outer" id="queue-scroll-outer">
+        <div class="queue-list-header">
+          <div class="ql-check"><input type="checkbox" id="select-all-cb" aria-label="Select all" /></div>
+          <div class="ql-col ql-status">Status</div>
+          <div class="ql-col ql-name">Job / Pipeline</div>
+          <div class="ql-col ql-pri">Pri</div>
+          <div class="ql-col ql-duration">Duration</div>
+          <div class="ql-col ql-assignee">Assignee</div>
+          <div class="ql-col ql-action">Actions</div>
+        </div>
+        <div class="queue-virtual-viewport" id="queue-viewport" role="listbox" aria-label="Job list" aria-multiselectable="true" tabindex="0">
+          <div class="queue-virtual-spacer" id="queue-spacer-top"></div>
+          <div id="queue-rows"></div>
+          <div class="queue-virtual-spacer" id="queue-spacer-bottom"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ─────────────────────────────────────────
+         SURFACE 2: DETAIL INSPECTOR
+    ──────────────────────────────────────────── -->
+    <section class="panel panel-detail" aria-label="Job detail inspector" id="panel-detail">
+      <!-- Empty state -->
+      <div class="detail-empty" id="detail-empty">
+        <div class="empty-icon">◈</div>
+        <p class="empty-text">Select a job to inspect</p>
+        <p class="empty-hint">Click any row in the queue to view details, logs, and take action.</p>
+      </div>
+
+      <!-- Detail content (hidden until job selected) -->
+      <div class="detail-content hidden" id="detail-content">
+        <!-- Job header -->
+        <div class="detail-header" id="detail-header">
+          <div class="detail-header-top">
+            <div class="dh-status-badge" id="dh-status-badge"></div>
+            <div class="dh-name-wrap">
+              <span class="dh-job-id" id="dh-job-id"></span>
+              <h2 class="dh-job-name" id="dh-job-name"></h2>
+            </div>
+            <div class="dh-priority" id="dh-priority"></div>
+          </div>
+
+          <!-- Action toolbar -->
+          <div class="action-toolbar" id="action-toolbar">
+            <button class="action-btn btn-retry" id="act-retry" title="Retry this job">↺ Retry</button>
+            <button class="action-btn btn-pause" id="act-pause" title="Pause this job">⏸ Pause</button>
+            <button class="action-btn btn-resume" id="act-resume" title="Resume this job">▶ Resume</button>
+            <button class="action-btn btn-cancel" id="act-cancel" title="Cancel this job">✕ Cancel</button>
+            <button class="action-btn btn-assign" id="act-assign" title="Assign operator">👤 Assign</button>
+            <div class="action-sep"></div>
+            <button class="action-btn btn-ghost-sm" id="act-copyid" title="Copy Job ID">⎘ ID</button>
+          </div>
+        </div>
+
+        <!-- Detail tabs -->
+        <div class="detail-tabs" role="tablist" aria-label="Job detail tabs">
+          <button class="dtab active" role="tab" aria-selected="true" data-tab="overview" id="dtab-overview">Overview</button>
+          <button class="dtab" role="tab" aria-selected="false" data-tab="steps" id="dtab-steps">Steps</button>
+          <button class="dtab" role="tab" aria-selected="false" data-tab="logs" id="dtab-logs">Logs</button>
+          <button class="dtab" role="tab" aria-selected="false" data-tab="config" id="dtab-config">Config</button>
+        </div>
+
+        <div class="detail-tab-content" id="detail-tab-content">
+
+          <!-- OVERVIEW TAB -->
+          <div class="tab-pane active" id="tab-overview" role="tabpanel" aria-labelledby="dtab-overview">
+            <div class="overview-grid">
+              <div class="ov-card">
+                <span class="ov-label">Pipeline</span>
+                <span class="ov-value" id="ov-pipeline"></span>
+              </div>
+              <div class="ov-card">
+                <span class="ov-label">Started</span>
+                <span class="ov-value" id="ov-started"></span>
+              </div>
+              <div class="ov-card">
+                <span class="ov-label">Duration</span>
+                <span class="ov-value" id="ov-duration"><span class="live-badge">LIVE</span></span>
+              </div>
+              <div class="ov-card">
+                <span class="ov-label">Assignee</span>
+                <span class="ov-value" id="ov-assignee"></span>
+              </div>
+              <div class="ov-card">
+                <span class="ov-label">Attempts</span>
+                <span class="ov-value" id="ov-attempts"></span>
+              </div>
+              <div class="ov-card">
+                <span class="ov-label">Queue</span>
+                <span class="ov-value" id="ov-queue"></span>
+              </div>
+            </div>
+
+            <!-- Progress bar (for running jobs) -->
+            <div class="progress-section" id="progress-section">
+              <div class="progress-label">
+                <span id="progress-step-label">Processing…</span>
+                <span id="progress-pct">0%</span>
+              </div>
+              <div class="progress-track">
+                <div class="progress-fill" id="progress-fill"></div>
+              </div>
+            </div>
+
+            <!-- Error panel (for failed jobs) -->
+            <div class="error-panel hidden" id="error-panel">
+              <div class="error-panel-header">
+                <span class="error-icon">⚠</span>
+                <span class="error-title">Error Details</span>
+              </div>
+              <pre class="error-trace" id="error-trace"></pre>
+            </div>
+
+            <!-- Tags -->
+            <div class="tags-row" id="tags-row"></div>
+          </div>
+
+          <!-- STEPS TAB -->
+          <div class="tab-pane" id="tab-steps" role="tabpanel" aria-labelledby="dtab-steps">
+            <div class="steps-list" id="steps-list"></div>
+          </div>
+
+          <!-- LOGS TAB -->
+          <div class="tab-pane" id="tab-logs" role="tabpanel" aria-labelledby="dtab-logs">
+            <div class="logs-toolbar">
+              <label class="log-level-filter">
+                <select id="log-level-select" class="sort-select" aria-label="Log level filter">
+                  <option value="all">All levels</option>
+                  <option value="error">ERROR</option>
+                  <option value="warn">WARN</option>
+                  <option value="info">INFO</option>
+                  <option value="debug">DEBUG</option>
+                </select>
+              </label>
+              <label class="log-toggle">
+                <input type="checkbox" id="log-tail-cb" checked /> Tail
+              </label>
+              <button class="btn btn-ghost btn-sm" id="log-clear-btn">Clear</button>
+            </div>
+            <div class="log-stream" id="log-stream" aria-live="polite" aria-label="Log output"></div>
+          </div>
+
+          <!-- CONFIG TAB -->
+          <div class="tab-pane" id="tab-config" role="tabpanel" aria-labelledby="dtab-config">
+            <pre class="config-json" id="config-json"></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ─────────────────────────────────────────
+         SURFACE 3: ACTIVITY TIMELINE
+    ──────────────────────────────────────────── -->
+    <section class="panel panel-timeline" aria-label="Activity timeline">
+      <div class="panel-header">
+        <h2 class="panel-title">Activity</h2>
+        <div class="timeline-controls">
+          <button class="tl-filter-btn active" data-scope="all" id="tlf-all">All</button>
+          <button class="tl-filter-btn" data-scope="actions" id="tlf-actions">Actions</button>
+          <button class="tl-filter-btn" data-scope="events" id="tlf-events">Events</button>
+          <button class="tl-filter-btn" data-scope="errors" id="tlf-errors">Errors</button>
+        </div>
+      </div>
+      <div class="timeline-stream" id="timeline-stream" aria-live="polite" aria-label="Activity timeline events"></div>
+    </section>
+
+  </main>
+
+</div><!-- /#app -->
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
